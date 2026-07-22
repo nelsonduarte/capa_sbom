@@ -1,0 +1,21 @@
+# Keep every committed file LF-terminated on every platform. The
+# shared checks match marker lines by whole-line equality and digest
+# the result, so a checkout that flips line endings per platform
+# produces digests that depend on who committed last.
+* text eol=lf
+
+# THERE IS DELIBERATELY NO `export-ignore` RULE HERE, and the absence
+# is a decision rather than an omission. `export-ignore` removes a path
+# from `git archive`, which is what builds the release tarball, so
+# anything listed here is present in the repository and absent from the
+# artefact. That is how capa_authgate shipped a tarball whose README
+# told readers to run a script the tarball did not contain, one of the
+# three defects the shared release guards exist to catch.
+#
+# Everything this repository documents has to ship: example.capa, the
+# three suites and testutil.capa under tests/, and above all data/,
+# which holds the two compiler-emitted SBOM fixtures the tests read at
+# run time and data/demo_program.capa, the program they were emitted
+# from. Excluding data/ would leave `capa test` reading files that are
+# not there. Nothing here is a build-time-only artefact, so there is
+# nothing to exclude.

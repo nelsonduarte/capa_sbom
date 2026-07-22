@@ -1,8 +1,147 @@
-# capa-sbom package manifest. The library is pure Capa with zero
-# dependencies; this file exists so `capa install` consumers and
-# tooling can read the package identity.
+# capa-sbom package manifest. The library is pure Capa with ZERO
+# dependencies of any kind: no runtime dependencies and, unlike every
+# other adopter of the shared release guards, not even a
+# dev-dependency on capa_test. tests/testutil.capa is this
+# repository's own three-function assertion helper, so the whole
+# dependency graph of this package is a single node.
+#
+# That is the fact that shapes the consumer flow in
+# .github/workflows/release.yml, and the reasoning is written out
+# there rather than here.
 
 [package]
 name = "capa_sbom"
-version = "0.1.0"
-capa = ">=1.0.0"
+
+# THIS PACKAGE HAS A CONSUMER, which is the first thing checked and
+# is unlike the recent adoptions in this fleet.
+#
+#   * capa_claimdesk declares `[dependencies.capa_sbom]` pinned to
+#     `tag = "v0.1.0"`, with `commit = "44dfd00..."` in its capa.lock,
+#     and imports capa_sbom.model / .cyclonedx / .query from
+#     governance/audit.capa. A tag pin does not follow this bump, so
+#     v0.2.0 disturbs nothing until capa_claimdesk re-pins
+#     deliberately; when it does, it inherits the floor below, and its
+#     own manifest currently declares `capa = ">=1.2.0"`, which it
+#     would have to raise with it.
+#   * The registry index carries capa_sbom at `"latest": "v0.1.0"`,
+#     which is a separate record that a v0.2.0 tag would have to
+#     update.
+#
+# Nothing else on this machine names capa_sbom in a capa.toml or a
+# capa.lock.
+version = "0.2.0"
+
+# THE FLOOR, measured here with the released binaries against a
+# tarball of this tree extracted into a directory with no siblings,
+# rather than inherited from a sibling repository. It declared
+# `>=1.0.0`, the lowest floor in the fleet, and that floor is not
+# merely untested but FALSE.
+#
+#   1.0.0           `capa --check` exits 1 on FOUR of the five
+#   1.16.0          modules. query.capa, spdx.capa, cyclonedx.capa and
+#   1.17.0          example.capa all fail on
+#                   "cannot resolve 'import capa_sbom.model'", each
+#                   having tried `<root>/capa_sbom/model.capa` and
+#                   `<root>/vendor/capa_sbom/model.capa` under the
+#                   extracted `capa_sbom-v0.2.0/`. PR #85 (capa
+#                   1.18.0) made `[package].name` map to the project
+#                   root; below it, a package that imports itself by
+#                   name inside its own extracted tarball resolves to
+#                   nothing. This is the LIBRARY failing and not
+#                   merely its example: both parsers and every query
+#                   live in those modules. On 1.0.0 `capa test` does
+#                   not exist at all, and reports "error opening test:
+#                   [Errno 2] No such file or directory: 'test'",
+#                   because it read `test` as a filename.
+#   1.18.0          All five `capa --check` calls pass, and `capa
+#                   test` then fails every file with "exit code 2" and
+#                   an argparse usage dump: under PyInstaller the
+#                   runner spawned `sys.executable -m capa`, and a
+#                   frozen binary is not a Python interpreter.
+#   1.18.1          The whole flow passes: five `capa --check`, five
+#                   `capa --check-capabilities`, and "3 test(s): 3
+#                   passed, 0 failed".
+#   1.19.0          Also green, on all of the above.
+#
+# So >=1.18.1, the oldest released compiler that completes the flow
+# release.yml runs.
+#
+# WHAT CARRIES IT, PRECISELY. model.capa does NOT. It is the one
+# module here that imports nothing, and `capa --check model.capa`
+# reports "ok (12 items, 71 expressions typed, 44 bindings)"
+# identically on 1.0.0, 1.16.0 and 1.18.1. Reading the type
+# definitions alone would have concluded the declared `>=1.0.0` was
+# fine. The floor is carried by every module that self-imports, which
+# is the other four, and separately by `capa test`, which needs
+# 1.18.1 even once every module compiles.
+capa = ">=1.18.1"
+
+# THE CEILING. `max` bounds every capability reachable from a checked
+# entry point, and it is what a consumer of this library inherits as a
+# machine-checked bound rather than as a paragraph of README. v0.1.0
+# declared no ceiling at all.
+#
+# Fs and Stdio, and nothing else. The library itself is pure; both
+# names come from example.capa, which reads the two committed fixtures
+# under data/ and prints. Measured on the released 1.18.1 against a
+# tarball of this tree, by reading output rather than exit codes:
+#
+#   * A `pub fun probe_egress(net: Net, url: String) -> String` calling
+#     `net.get(url)`, planted in a module, is ACCEPTED by `capa
+#     --check` in EVERY ONE of the five: item counts move 12 -> 13
+#     (model), 24 -> 25 (query), 17 -> 18 (spdx), 14 -> 15 (cyclonedx)
+#     and 35 -> 36 (example), each still reporting "ok". It would
+#     ship. `capa --check-capabilities` is the only step that refuses
+#     it, and it does so by name: "package 'capa_sbom' declares
+#     max=['Fs', 'Stdio'] but its own code introduces 'Net'".
+#
+#   * BOTH NAMES ARE LOAD-BEARING, so neither is padding.
+#     `max = ["Stdio"]` refuses example.capa with "introduces 'Fs'";
+#     `max = ["Fs"]` refuses it with "introduces 'Stdio'"; `max = []`
+#     refuses it with both violations at once. The other four modules
+#     pass under every one of those, because they are pure.
+#     example.capa is the module the README tells readers to run with
+#     `capa --run`, so a narrower ceiling would either drop it from
+#     the release checks or ship a package whose documented command
+#     fails.
+#
+#   * Declaring NO ceiling, which is what v0.1.0 ships, was measured
+#     last and is why this table exists: on all five modules `capa
+#     --check-capabilities` prints "no package declares a
+#     [capabilities] ceiling; nothing to verify" and exits 0. A
+#     release step that always passes having inspected nothing is
+#     worse than an absent one, because the log reads like evidence.
+#
+#   * THE IMPORT CLOSURE WAS MEASURED, one module at a time, rather
+#     than read off the `import` lines. Planting that Net function in
+#     each module in turn and running the ceiling check from all five
+#     entries:
+#
+#       planted in       refused from                 accepted from
+#       model.capa       all five                     -
+#       query.capa       query, example               model, spdx, cyclonedx
+#       spdx.capa        spdx, example                model, query, cyclonedx
+#       cyclonedx.capa   cyclonedx, example           model, query, spdx
+#       example.capa     example                      model, query, spdx, cyclonedx
+#
+#     That is a DIAMOND: one root every module imports (model), three
+#     mutually incomparable middles that import only the root
+#     (query, spdx, cyclonedx), and one sink that imports all four
+#     (example). It is a fifth distinct shape in this fleet, after
+#     capa_hash's module outside every closure, capa_toml's strict
+#     chain, the tree no single entry covered, and one-way coverage.
+#     No module is unreachable from an entry, so example.capa's
+#     closure is all five files and a ONE-LINE flow would cover this
+#     package completely BY ACCIDENT of today's import graph. The
+#     three middles are the fragile part: nothing but example.capa
+#     reaches them, so a refactor that stops the example importing
+#     spdx.capa would silently drop spdx.capa out of every ceiling
+#     check without changing a line of the release. Naming all five
+#     makes the coverage a property of tests/test_release_wiring.sh
+#     instead.
+#
+# The bound is over the whole product, dependencies included, but
+# there are no dependencies of any kind here, so it bounds exactly
+# these five files.
+[capabilities]
+max = ["Fs", "Stdio"]

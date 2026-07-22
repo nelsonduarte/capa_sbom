@@ -97,5 +97,5 @@ fun has_relation(doc: Document, from_ref: String, kind: String, to_ref: String) 
 
 fun main(stdio: Stdio, fs: Fs)
     match fs.read("data/demo.spdx.json")
-        Err(e)   -> stdio.eprintln("cannot read fixture: ${e}")
+        Err(e)   -> missing_fixture(stdio, "data/demo.spdx.json", "${e}")
         Ok(text) -> finish(stdio, run(stdio, text))
