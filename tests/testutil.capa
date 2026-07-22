@@ -4,6 +4,17 @@
 // test program is a plain Capa program with deterministic
 // output: one "ok <name>" / "FAIL <name>" line per assertion
 // and a final RESULT line, identical on both backends.
+//
+// finish() and missing_fixture() PANIC, which is the only way a
+// result reaches `capa test`. That runner's contract is the exit
+// code and nothing else: it does not read stdout. Before they
+// panicked, a suite that printed "RESULT: 1 failure(s)" still ran
+// to completion and exited 0, and `capa test` reported "3 test(s):
+// 3 passed, 0 failed". Measured on 1.18.1 by breaking one expected
+// value in test_cyclonedx.capa: green, with the FAIL line sitting
+// in output nobody was reading. A release step that passes over a
+// failing assertion is worse than no step, because the log reads
+// like evidence.
 
 pub fun check(stdio: Stdio, failures: Int, name: String, cond: Bool) -> Int
     if cond
@@ -32,8 +43,20 @@ pub fun joined(xs: List<String>) -> String
             out = "${out}, ${x}"
     return out
 
+// The summary line, then a non-zero exit when anything failed.
+// The passing output is unchanged, so `capa --run` reads exactly
+// as the README says; only the failing path differs, and only in
+// that it now ends the process.
 pub fun finish(stdio: Stdio, failures: Int)
     if failures == 0
         stdio.println("RESULT: all tests passed")
-    else
-        stdio.println("RESULT: ${failures} failure(s)")
+        return
+    stdio.println("RESULT: ${failures} failure(s)")
+    panic("${failures} assertion(s) failed")
+
+// A fixture that cannot be read is a suite that asserted nothing.
+// Reporting it on stderr and returning normally left the same hole
+// as a silent failure: `capa test` saw exit 0 and called it a pass.
+pub fun missing_fixture(stdio: Stdio, path: String, err: String)
+    stdio.eprintln("cannot read fixture ${path}: ${err}")
+    panic("fixture ${path} is unreadable")

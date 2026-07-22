@@ -18,14 +18,17 @@ property scan.
 
 ## Status
 
-v0.1 (seed library). Covers parsing both formats into one
+v0.2 (seed library). Covers parsing both formats into one
 common model, the lookups and capability queries real consumers
 (sbom-watch-style auditors) need, and typed errors for every
-failure shape. Out of scope for v0.1: writing/generating SBOMs,
-the XML serialisations, VEX/vulnerabilities, full JSON-schema
-validation, SPDX tag-value (text) documents, files/snippets
-sections, and automatic format detection (the caller knows
-which flag produced the file).
+failure shape. The parsing surface is unchanged from v0.1; what
+v0.2 adds is release integrity (the shared guards, a measured
+compiler floor, a machine-checked capability ceiling) and a test
+suite whose exit code carries its result. Out of scope:
+writing/generating SBOMs, the XML serialisations,
+VEX/vulnerabilities, full JSON-schema validation, SPDX tag-value
+(text) documents, files/snippets sections, and automatic format
+detection (the caller knows which flag produced the file).
 
 ## Quick start
 
@@ -64,13 +67,21 @@ CAPA_PATH=.. capa --run example.capa
 ```toml
 [dependencies.capa_sbom]
 git = "https://github.com/nelsonduarte/capa_sbom"
-tag = "v0.1.0"
+tag = "v0.2.0"
 verify_key = "6C1D222D491FB88031E041A536CFB426101AA24B"
 ```
 
 `capa install` runs `git verify-tag` against your GPG keyring;
 import the publisher's key first (see [`SECURITY.md`](SECURITY.md)
 for the fingerprint provenance and `gpg --import` instructions).
+
+**v0.2.0 requires capa 1.18.1 or newer.** v0.1.0 declared
+`capa = ">=1.0.0"`, and that floor was false: below 1.18.0 the
+module resolver cannot map `[package].name` to the project root,
+so `import capa_sbom.model` resolves to nothing inside the
+extracted tarball and four of the five modules do not compile at
+all. 1.18.1 is the oldest release the whole documented flow
+passes. `capa.toml` records the measurement, release by release.
 
 ## API surface
 
@@ -220,6 +231,15 @@ no `capa:*` properties, purl lookups, and SPDX annotation
 decoding. From the repository root:
 
 ```bash
+capa test
+```
+
+That runs all three, and needs no dependency: this repository
+declares none at all, not even a dev-dependency on `capa_test`,
+because [`tests/testutil.capa`](./tests/testutil.capa) is its own
+three-function assertion helper. Individually, and equivalently:
+
+```bash
 CAPA_PATH=.. capa --run tests/test_cyclonedx.capa
 CAPA_PATH=.. capa --run tests/test_spdx.capa
 CAPA_PATH=.. capa --run tests/test_edge_cases.capa
@@ -231,6 +251,13 @@ output on both backends (`capa --run` and `capa --wasm --run`);
 they assert on error variants rather than the `InvalidJson`
 message text, which is the one thing that still differs between
 backends (see Parsing rules).
+
+A failed assertion, or a fixture under `data/` that cannot be
+read, ends the process non-zero. That is not decoration:
+`capa test` judges a suite by its exit code and never reads
+stdout, so until v0.2.0 these suites printed
+`RESULT: 1 failure(s)` and still reported `3 passed, 0 failed`.
+The passing output is unchanged.
 
 ## Audit claim
 
@@ -263,7 +290,25 @@ the fixture files), and the example attenuates its `Fs` with
 capa-sbom declares only the authority its own code needs to
 obtain the SBOM text.
 
-## Honest limitations (v0.1)
+Since v0.2.0 that claim is also a machine-checked BOUND rather
+than only a report. `capa.toml` declares
+
+```toml
+[capabilities]
+max = ["Fs", "Stdio"]
+```
+
+and every release runs `capa --check-capabilities` over each of
+the five modules and over `data/demo_program.capa`, in a clean
+room, with the released compiler. Both names come from the
+example's own reading and printing; the parsers and the queries
+introduce neither. The ceiling excludes `Clock`, `Db`, `Env`,
+`Net`, `Proc`, `Random` and `Serve`, so a function taking any of
+them fails the release even though `capa --check` reports it
+`ok`. That was measured rather than assumed: `capa.toml` records
+the plant, the item counts it moved, and the exact refusal.
+
+## Honest limitations (v0.2)
 
 - **Read-only.** No SBOM generation or mutation; use the Capa
   compiler (or your ecosystem's producer) to emit documents.
